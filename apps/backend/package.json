@@ -1,0 +1,25 @@
+{
+  "name": "@hil/backend",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Fastify backend of the ADCS HIL Simulation Platform",
+  "main": "dist/server.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "dev": "tsx watch src/server.ts",
+    "start": "node dist/server.js"
+  },
+  "dependencies": {
+    "@fastify/cors": "^10.0.1",
+    "@fastify/swagger": "^9.4.0",
+    "@fastify/swagger-ui": "^5.2.0",
+    "@fastify/websocket": "^11.0.1",
+    "@hil/shared": "0.1.0",
+    "better-sqlite3": "^11.6.0",
+    "fastify": "^5.1.0"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.12",
+    "tsx": "^4.19.2"
+  }
+}

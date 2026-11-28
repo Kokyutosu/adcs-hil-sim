@@ -11,6 +11,7 @@ build/
 *.db-journal
 *.sqlite
 *.sqlite3
+data/
 
 # Environment files
 .env

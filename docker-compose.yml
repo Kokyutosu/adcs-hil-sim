@@ -7,6 +7,24 @@ services:
     networks:
       - hil-net
 
+  backend:
+    build:
+      context: .
+      dockerfile: apps/backend/Dockerfile
+    container_name: hil-backend
+    ports:
+      - "3000:3000"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./data:/data
+    environment:
+      - REDIS_URL=redis://hil-redis:6379
+      - DB_PATH=/data/hil_platform.db
+    depends_on:
+      - redis
+    networks:
+      - hil-net
+
 networks:
   hil-net:
     name: hil-net
