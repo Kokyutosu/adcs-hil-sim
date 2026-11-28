@@ -1,0 +1,12 @@
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: hil-redis
+    ports:
+      - "6379:6379"
+    networks:
+      - hil-net
+
+networks:
+  hil-net:
+    name: hil-net

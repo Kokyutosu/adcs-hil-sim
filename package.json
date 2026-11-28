@@ -1,0 +1,20 @@
+{
+  "name": "adcs-hil-sim",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Distributed Hardware/Software-in-the-Loop stand for ADCS testing",
+  "workspaces": [
+    "packages/*",
+    "apps/*",
+    "simulators/*"
+  ],
+  "scripts": {
+    "build": "npm run build --workspaces --if-present",
+    "dev": "node -e \"console.log('dev: backend and web dev servers will be added in later stages')\"",
+    "build:images": "node -e \"console.log('build:images: simulator images will be built in Stage 1')\""
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.0"
+  }
+}
