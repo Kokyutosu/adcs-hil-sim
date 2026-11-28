@@ -42,9 +42,12 @@ Tasks:
 - `server.ts`: Fastify, CORS, Swagger + Swagger UI at `/docs`, WebSocket plugin, graceful shutdown.
 - `database.ts`: SQLite connection and table creation (see `AGENTS.md` section 10).
 - Health route `GET /api/health`.
+- `apps/backend/Dockerfile`: multi-stage `node:20-alpine` build with the repository root as context; builds `@hil/shared` before the backend.
+- `docker-compose.yml`: add a `backend` service on `hil-net` with port `3000:3000`, volumes `/var/run/docker.sock:/var/run/docker.sock` and `./data:/data`, environment `REDIS_URL=redis://hil-redis:6379` and `DB_PATH=/data/hil_platform.db`.
+- Add `data/` to `.gitignore`.
 
 Acceptance:
-- `npm run dev -w apps/backend` starts; `/docs` opens; `hil_platform.db` is created with three tables.
+- `docker compose up -d --build` starts Redis and the backend; `/docs` opens; `./data/hil_platform.db` is created with three tables.
 
 ---
 
@@ -103,7 +106,7 @@ Acceptance:
 Tasks:
 - Mermaid diagrams based on the REAL code, separately for each module: Use Case, Sequence (start of a run / packet processing), Class, Deployment (whole system).
 - Review comments in key files for the thesis appendix ("Program listings").
-- Update `README.md` with run instructions and the timing assumption (shared host clock).
+- Update `README.md` with run instructions and the timing assumption (containers share one kernel clock).
 - Optional (only if time allows): one `vitest` file for `MetricsCalculator` covering delay, jitter and a sequence gap.
 
 Acceptance:

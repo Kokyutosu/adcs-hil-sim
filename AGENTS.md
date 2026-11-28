@@ -104,13 +104,17 @@ export type ControlMessage =
   | { type: 'run-stopped'; runId: string }
   | { type: 'inject-lag'; delayMs: number; durationMs: number };
 
-/** Sub-millisecond wall-clock time shared by all containers on one Docker host. */
-export const nowMs = (): number => performance.timeOrigin + performance.now();
+/**
+ * Current time in milliseconds from the monotonic system clock shared by all processes
+ * on the same Linux kernel (all Docker containers of the stand). It is not a UNIX
+ * wall-clock time and must not be compared with timestamps from the Windows/macOS host.
+ */
+export const nowMs = (): number => Number(process.hrtime.bigint()) / 1e6;
 ```
 
 ## 7. Timing model (Model Time Manager)
 
-All containers run on one Docker host and therefore share the same kernel clock; this is a documented project assumption. Use `nowMs()` for every timestamp.
+Every component that creates or compares timestamps (simulators and the backend with the Model Time Manager) must run as a Docker container of the stand, because only then they share one kernel clock. Only the web dev server runs on the host.
 
 For every received packet, computed per `sourceNode`:
 - Delay: `D_i = t_recv,i - t_send,i`
@@ -129,7 +133,7 @@ The deadline comes from the `run-started` control message. The Model Time Manage
 | `hil:control` | backend (both modules), | sensor-sim, Model Time Manager |
 
 Ports: Redis `6379`, backend `3000`, web dev server `5173` (Vite proxies `/api` and `/ws` to the backend).
-Redis container name: `hil-redis`. Backend (on the host) uses `redis://localhost:6379`; simulators (in Docker) use `redis://hil-redis:6379` via the `REDIS_URL` env variable.
+Redis container name: `hil-redis`. The backend runs in Docker too and uses `REDIS_URL=redis://hil-redis:6379`, like the simulators. Only the web dev server on the host reaches the backend through the published port `3000`.
 
 ## 9. REST / WebSocket API
 
@@ -159,6 +163,7 @@ Model Time Manager:
 - Images: `hil-sensor-sim:v1.0`, `hil-sensor-sim:v1.1`, `hil-adcs-computer:v1.0`. Build context is the repository root (simulators import `packages/shared`).
 - `v1.0` = stable sensor. `v1.1` = same code built with `--build-arg SENSOR_PROFILE=heavy`, which enables a heavy filter step (busy-wait of `HEAVY_FILTER_MS=65` per packet, applied after the timestamp is taken). This makes v1.1 violate a 50 ms deadline.
 - The network `hil-net` is declared in `docker-compose.yml` (`name: hil-net`). `DockerManager` only checks that it exists and creates it if missing; it must not fail when it already exists.
+- The backend container mounts `/var/run/docker.sock` and joins `hil-net`. Containers created by `DockerManager` attach to `hil-net` as well.
 - Containers are named `hil-<runId>-sensor` / `hil-<runId>-adcs` and labelled `hil.run=<runId>`.
 - If the Docker daemon is not reachable, the API returns HTTP `503` with a clear message. The backend must never crash because of it.
 

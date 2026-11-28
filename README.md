@@ -31,9 +31,13 @@ Docker network `hil-net`.
 
 ## Timing assumption
 
-All containers run on one Docker host and therefore share the same kernel clock.
-Every timestamp is produced with `nowMs()` from `packages/shared`, which combines
-`performance.timeOrigin` and `performance.now()` for sub-millisecond wall-clock time.
+Every component that creates or compares timestamps (the simulators and the backend
+with the Model Time Manager) runs as a Docker container of the stand, because only then
+they share one kernel clock. Only the web dev server runs on the host.
+
+Every timestamp is produced with `nowMs()` from `packages/shared`, which reads the
+monotonic system clock with nanosecond resolution. The value is not a UNIX wall-clock
+time and must not be compared with timestamps from processes on the Windows/macOS host.
 
 ## Repository layout
 

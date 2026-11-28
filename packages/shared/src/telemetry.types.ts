@@ -8,7 +8,12 @@ export interface TelemetryPacket {
   sequenceNumber: number;    // per source node, starts at 0, used to detect losses
   sourceNode: NodeName;
   targetNode: NodeName;
-  sentTimestampMs: number;   // created with nowMs() BEFORE any artificial delay
+  /**
+   * Creation time from the monotonic system clock shared by all containers of the stand.
+   * It is not a UNIX wall-clock time and must not be compared with timestamps from
+   * processes running on the Windows/macOS host.
+   */
+  sentTimestampMs: number;
   payload: { roll: number; pitch: number; yaw: number }; // degrees (sensor) or control command (computer)
 }
 
@@ -18,5 +23,9 @@ export type ControlMessage =
   | { type: 'run-stopped'; runId: string }
   | { type: 'inject-lag'; delayMs: number; durationMs: number };
 
-/** Sub-millisecond wall-clock time shared by all containers on one Docker host. */
-export const nowMs = (): number => performance.timeOrigin + performance.now();
+/**
+ * Current time in milliseconds from the monotonic system clock shared by all processes
+ * on the same Linux kernel (all Docker containers of the stand). It is not a UNIX
+ * wall-clock time and must not be compared with timestamps from the Windows/macOS host.
+ */
+export const nowMs = (): number => Number(process.hrtime.bigint()) / 1e6;
