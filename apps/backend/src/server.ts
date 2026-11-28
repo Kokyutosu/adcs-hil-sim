@@ -5,6 +5,8 @@ import swagger from '@fastify/swagger';
 import swaggerUi from '@fastify/swagger-ui';
 import websocket from '@fastify/websocket';
 import { closeDatabase, getDatabase } from './database';
+import { registerTechnologyServer } from './technology-server/ts.routes';
+import { registerModelTimeManager } from './model-time-manager/mtm.routes';
 
 /** Host and port the backend listens on inside its container. */
 const HOST = '0.0.0.0';
@@ -51,6 +53,12 @@ export const buildServer = async (): Promise<FastifyInstance> => {
     },
     async () => ({ status: 'ok', time: new Date().toISOString() }),
   );
+
+  // Technology Server module
+  await registerTechnologyServer(app, getDatabase());
+
+  // Model Time Manager module
+  await registerModelTimeManager(app, getDatabase());
 
   return app;
 };
