@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import Redis from 'ioredis';
-import { nowMs, TelemetryPacket } from '@hil/shared';
+import { nowMs, setTimeOffset, TelemetryPacket } from '@hil/shared';
 
 const SENSORS_CHANNEL = 'hil:sensors';
 const ADCS_CHANNEL = 'hil:adcs';
@@ -75,6 +75,21 @@ async function shutdown(signal: NodeJS.Signals): Promise<void> {
 
 /** Subscribes to sensor telemetry and starts replying with control commands. */
 async function main(): Promise<void> {
+  // Calibrate local monotonic clock against Redis TIME (shared across containers)
+  const calibRedis = new Redis(redisUrl);
+  try {
+    const [redisSec, redisMicro] = await calibRedis.time();
+    const redisTimeMs = redisSec * 1000 + Math.floor(redisMicro / 1000);
+    const localNowMs = Number(process.hrtime.bigint()) / 1e6;
+    const offsetMs = redisTimeMs - localNowMs;
+    setTimeOffset(offsetMs);
+    console.log(`[adcs-computer] Time calibrated: Redis=${redisTimeMs}ms, local=${localNowMs.toFixed(2)}ms, offset=${offsetMs.toFixed(2)}ms`);
+  } catch (err) {
+    console.warn('[adcs-computer] Time calibration failed, using local clock:', err);
+  } finally {
+    await calibRedis.quit();
+  }
+
   await subscriber.subscribe(SENSORS_CHANNEL);
   subscriber.on('message', (channel: string, message: string) => {
     if (channel === SENSORS_CHANNEL) {

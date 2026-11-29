@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import Redis from 'ioredis';
-import { ControlMessage, nowMs, TelemetryPacket } from '@hil/shared';
+import { ControlMessage, nowMs, setTimeOffset, TelemetryPacket } from '@hil/shared';
 
 const SENSORS_CHANNEL = 'hil:sensors';
 const CONTROL_CHANNEL = 'hil:control';
@@ -67,9 +67,13 @@ function nextAttitude(): { roll: number; pitch: number; yaw: number } {
 
 /** Adds a temporary delay on top of the configured artificial delay and removes it later. */
 function applyInjectLag(delayMs: number, durationMs: number): void {
+  console.log(`[sensor-sim] applyInjectLag called: delayMs=${delayMs}, durationMs=${durationMs}, current artificialDelayMs=${artificialDelayMs}`);
   artificialDelayMs += delayMs;
+  console.log(`[sensor-sim] after adding: artificialDelayMs=${artificialDelayMs}`);
   setTimeout(() => {
+    console.log(`[sensor-sim] setTimeout fired: removing ${delayMs}ms, current artificialDelayMs=${artificialDelayMs}`);
     artificialDelayMs = Math.max(0, artificialDelayMs - delayMs);
+    console.log(`[sensor-sim] after removing: artificialDelayMs=${artificialDelayMs}`);
   }, durationMs);
 }
 
@@ -90,11 +94,17 @@ async function publishPacket(): Promise<void> {
     busyWait(heavyFilterMs);
   }
   const currentDelayMs = artificialDelayMs;
+  console.log(`[sensor-sim] seq=${packet.sequenceNumber} id=${packet.packetId} artificialDelayMs=${artificialDelayMs} currentDelayMs=${currentDelayMs} sentTs=${packet.sentTimestampMs.toFixed(2)}`);
   if (currentDelayMs > 0) {
+    const beforeSleep = nowMs();
     await sleep(currentDelayMs);
+    const afterSleep = nowMs();
+    console.log(`[sensor-sim] seq=${packet.sequenceNumber} id=${packet.packetId} slept for ${(afterSleep - beforeSleep).toFixed(2)}ms, afterSleep=${afterSleep.toFixed(2)}`);
   }
 
   await publisher.publish(SENSORS_CHANNEL, JSON.stringify(packet));
+  const afterPublish = nowMs();
+  console.log(`[sensor-sim] seq=${packet.sequenceNumber} id=${packet.packetId} published at ${afterPublish.toFixed(2)}, total delay=${(afterPublish - packet.sentTimestampMs).toFixed(2)}ms`);
 }
 
 /** Parses a control message and reacts to lag injection requests. */
@@ -134,8 +144,25 @@ async function shutdown(signal: NodeJS.Signals): Promise<void> {
 
 /** Subscribes to the control channel and starts the 100 ms publishing loop. */
 async function main(): Promise<void> {
+  // Calibrate local monotonic clock against Redis TIME (shared across containers)
+  const calibRedis = new Redis(redisUrl);
+  try {
+    const [redisSec, redisMicro] = await calibRedis.time();
+    const redisTimeMs = redisSec * 1000 + Math.floor(redisMicro / 1000);
+    const localNowMs = Number(process.hrtime.bigint()) / 1e6;
+    const offsetMs = redisTimeMs - localNowMs;
+    setTimeOffset(offsetMs);
+    console.log(`[sensor-sim] Time calibrated: Redis=${redisTimeMs}ms, local=${localNowMs.toFixed(2)}ms, offset=${offsetMs.toFixed(2)}ms`);
+  } catch (err) {
+    console.warn('[sensor-sim] Time calibration failed, using local clock:', err);
+  } finally {
+    await calibRedis.quit();
+  }
+
   await subscriber.subscribe(CONTROL_CHANNEL);
+  console.log(`[sensor-sim] Subscribed to ${CONTROL_CHANNEL}`);
   subscriber.on('message', (channel: string, message: string) => {
+    console.log(`[sensor-sim] Received message on ${channel}: ${message}`);
     if (channel === CONTROL_CHANNEL) {
       handleControlMessage(message);
     }
