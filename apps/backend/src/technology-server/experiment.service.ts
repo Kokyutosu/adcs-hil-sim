@@ -1,3 +1,7 @@
+/**
+ * Experiment and run management for the Technology Server: SQLite persistence,
+ * Docker container orchestration and Redis control messages.
+ */
 import Database from 'better-sqlite3';
 import { v4 as uuidv4 } from 'uuid';
 import Redis from 'ioredis';
@@ -81,6 +85,11 @@ function mapRunWithExperiment(row: RunWithExperimentRow): Run & { experimentName
 export class ServiceError extends Error {
   public readonly statusCode: number;
 
+  /**
+   * Creates a service error carrying the HTTP status to return.
+   * @param statusCode - HTTP status code for the response.
+   * @param message - Human-readable error message.
+   */
   constructor(statusCode: number, message: string) {
     super(message);
     this.name = 'ServiceError';
@@ -274,6 +283,7 @@ export class ExperimentService {
    * @param experimentId - ID of the experiment to run.
    * @returns The created run with container IDs.
    * @throws {ServiceError} 404 if experiment not found, 409 if another run is active.
+   * @throws {DockerUnavailableError} 503 if the Docker daemon is not reachable.
    */
   async startRun(experimentId: string): Promise<Run> {
     // Check experiment exists
@@ -306,7 +316,8 @@ export class ExperimentService {
       .run(runId, experimentId, 'running', startedAt);
 
     try {
-      // Publish run-started BEFORE starting containers (intentional)
+      // Publish run-started BEFORE starting containers (intentional): the Model
+      // Time Manager must know the runId and deadline before the first packet.
       await this.publishControl({
         type: 'run-started',
         runId,
@@ -425,7 +436,7 @@ export class ExperimentService {
     try {
       containerStatuses = await this.docker.getContainerStatuses(run.id);
     } catch {
-      // If Docker is unavailable, return run with empty containers
+      // Docker unavailable: still return the run so the UI can show and stop it.
     }
 
     const containers: ContainerInfo[] = containerStatuses.map((cs) => {

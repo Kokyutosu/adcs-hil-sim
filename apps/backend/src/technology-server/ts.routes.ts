@@ -1,3 +1,7 @@
+/**
+ * REST routes of the Technology Server: image listing, experiment creation,
+ * starting and stopping runs, and run history.
+ */
 import type { FastifyInstance } from 'fastify';
 import type { Database } from 'better-sqlite3';
 import { ExperimentService, ServiceError } from './experiment.service';

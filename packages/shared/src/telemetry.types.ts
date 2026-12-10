@@ -1,3 +1,8 @@
+/**
+ * Bus contracts of the stand: telemetry packets, control messages, per-node
+ * metrics, WebSocket stream messages and the shared monotonic clock.
+ */
+
 /** Node that produces or consumes telemetry packets. */
 export type NodeName = 'sensor-sim' | 'adcs-computer';
 
@@ -87,5 +92,6 @@ export interface ViolationRecord {
  * Current time in milliseconds from the monotonic system clock shared by all processes
  * on the same Linux kernel (all Docker containers of the stand). It is not a UNIX
  * wall-clock time and must not be compared with timestamps from the Windows/macOS host.
+ * @returns Current monotonic time in milliseconds.
  */
 export const nowMs = (): number => Number(process.hrtime.bigint()) / 1e6;

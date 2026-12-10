@@ -1,3 +1,7 @@
+/**
+ * Routes of the Model Time Manager: the live telemetry WebSocket, the recorded
+ * violation history and the artificial lag injection endpoint.
+ */
 import type { FastifyInstance } from 'fastify';
 import type { Database } from 'better-sqlite3';
 import Redis from 'ioredis';
@@ -5,13 +9,16 @@ import { BusListener } from './bus.listener';
 import type { ViolationRecord, ControlMessage, TelemetryStreamMessage } from '@hil/shared';
 
 const CONTROL_CHANNEL = 'hil:control';
+// Push every 150 ms: inside the required 100-200 ms range, cheaper than per-packet pushes.
 const WS_PUSH_INTERVAL_MS = 150;
 
+/** Body of POST /api/telemetry/inject-lag. */
 interface InjectLagBody {
   delayMs: number;
   durationMs: number;
 }
 
+/** Query string of GET /api/telemetry/violations. */
 interface ViolationsQuery {
   runId: string;
   limit?: number;
@@ -21,6 +28,7 @@ interface ViolationsQuery {
  * Registers all Model Time Manager routes.
  * Endpoints: WebSocket telemetry stream, violations history, inject-lag.
  * Called once during server startup after plugins are registered.
+ * Starts the BusListener and releases all resources on server close.
  * @param app - Fastify instance to register routes on
  * @param db - Shared SQLite database connection
  */
@@ -100,15 +108,13 @@ export const registerModelTimeManager = async (
 
   busListener.onViolation(onViolation);
 
-  // Start push timer if there are any clients (we'll manage this in the WS handler)
-
   // --- WebSocket /ws/telemetry ---
   app.register(async (fastify) => {
     fastify.get('/ws/telemetry', { websocket: true }, (socket, _req) => {
       wsClients.add(socket);
       startPushTimer();
 
-      // Send initial snapshot immediately
+      // Send the initial snapshot immediately so the UI shows data before the next tick.
       const snapshot = busListener.getSnapshot();
       const runId = busListener.getActiveRunId();
       const deadlineMs = busListener.getActiveDeadlineMs();

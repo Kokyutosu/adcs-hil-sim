@@ -1,3 +1,8 @@
+/**
+ * Redis bus subscriber of the Model Time Manager: tracks the active run from
+ * control messages, feeds telemetry into the metrics calculator and deadline
+ * monitor, and emits events consumed by the WebSocket stream.
+ */
 import Redis from 'ioredis';
 import type { ControlMessage, NodeName, NodeMetrics, TelemetryPacket, TelemetryStreamMessage } from '@hil/shared';
 import { MetricsCalculator } from './metrics.calculator';
@@ -19,6 +24,7 @@ type EventMap = {
 class TypedEventEmitter<T extends Record<string, unknown[]>> {
   private listeners = new Map<keyof T, Set<(...args: unknown[]) => void>>();
 
+  /** Registers a listener for the given event. */
   on<K extends keyof T>(event: K, listener: (...args: T[K]) => void): void {
     if (!this.listeners.has(event)) {
       this.listeners.set(event, new Set());
@@ -26,10 +32,15 @@ class TypedEventEmitter<T extends Record<string, unknown[]>> {
     this.listeners.get(event)!.add(listener as (...args: unknown[]) => void);
   }
 
+  /** Removes a previously registered listener. */
   off<K extends keyof T>(event: K, listener: (...args: T[K]) => void): void {
     this.listeners.get(event)?.delete(listener as (...args: unknown[]) => void);
   }
 
+  /**
+   * Calls every listener of the given event.
+   * A failing listener is logged and never breaks the others.
+   */
   emit<K extends keyof T>(event: K, ...args: T[K]): void {
     this.listeners.get(event)?.forEach((listener) => {
       try {
@@ -85,6 +96,7 @@ export class BusListener {
     await this.subscriber.subscribe(SENSORS_CHANNEL, ADCS_CHANNEL, CONTROL_CHANNEL);
 
     this.subscriber.on('message', (channel: string, message: string) => {
+      // Any work before the receive time would be counted as extra delay.
       const recvTimeMs = this.nowMs(); // Take receive time as the very first statement
 
       if (channel === CONTROL_CHANNEL) {
@@ -163,10 +175,12 @@ export class BusListener {
     this.emitter.off('violation', listener);
   }
 
+  /** Returns the current monotonic time in milliseconds from the shared kernel clock. */
   private nowMs(): number {
     return Number(process.hrtime.bigint()) / 1e6;
   }
 
+  /** Applies run-started/run-stopped to the active run state; logs inject-lag. */
   private handleControlMessage(message: string): void {
     console.log('[BusListener] Received control message:', message);
     let control: ControlMessage;
@@ -201,6 +215,7 @@ export class BusListener {
     }
   }
 
+  /** Validates one telemetry packet, updates metrics and emits the resulting events. */
   private handleTelemetryMessage(_channel: string, message: string, recvTimeMs: number): void {
     // Ignore packets when no run is active
     if (!this.activeRunId || !this.activeDeadlineMs) {

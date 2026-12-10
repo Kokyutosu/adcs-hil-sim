@@ -1,3 +1,7 @@
+/**
+ * Sensor simulator: publishes a random-walk attitude packet to hil:sensors
+ * every 100 ms, with optional heavy filter, artificial delay and injected lag.
+ */
 import { randomUUID } from 'node:crypto';
 import Redis from 'ioredis';
 import { ControlMessage, nowMs, TelemetryPacket } from '@hil/shared';
@@ -85,7 +89,8 @@ async function publishPacket(): Promise<void> {
     payload: nextAttitude(),
   };
 
-  // The timestamp is taken first; the heavy filter and artificial delay must show up as latency.
+  // The timestamp is taken first; the heavy filter and artificial delay must
+  // show up as latency, so they are applied only after sentTimestampMs is set.
   if (heavyFilterMs > 0) {
     busyWait(heavyFilterMs);
   }

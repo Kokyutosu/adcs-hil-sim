@@ -1,6 +1,13 @@
+/**
+ * Pure metrics logic of the Model Time Manager: delay, jitter, moving averages
+ * and lost packet counts per source node.
+ */
 import type { NodeName, NodeMetrics, TelemetryPacket } from '@hil/shared';
 
-/** Maximum number of packets to keep for moving average. */
+/**
+ * Window length for the moving averages. 50 packets is about 5 s at the
+ * 100 ms sensor rate: long enough to smooth noise while still reacting.
+ */
 const MOVING_AVG_WINDOW = 50;
 
 /** Internal state kept per source node. */
@@ -91,7 +98,8 @@ export class MetricsCalculator {
     state.lastSequenceNumber = packet.sequenceNumber;
     state.lastDelayMs = delayMs;
 
-    // Determine deadline status (VIOLATION if a violation happened within last 2 seconds)
+    // Determine deadline status (VIOLATION if a violation happened within last 2 seconds).
+    // The window keeps the flag visible briefly instead of flickering between packets.
     const now = recvTimeMs;
     const deadlineStatus: 'OK' | 'VIOLATION' =
       state.lastViolationTimeMs !== null && now - state.lastViolationTimeMs <= 2000
@@ -133,6 +141,7 @@ export class MetricsCalculator {
   /**
    * Returns the current metrics snapshot for all nodes without updating anything.
    * @param nowMs - Current time from the monotonic clock (use nowMs() from @hil/shared)
+   * @returns Metrics for every node that has already received at least one packet.
    */
   getSnapshot(nowMs: number): Partial<Record<NodeName, NodeMetrics>> {
     const snapshot: Partial<Record<NodeName, NodeMetrics>> = {};

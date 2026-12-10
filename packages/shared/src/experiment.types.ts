@@ -1,3 +1,7 @@
+/**
+ * Experiment and run DTOs shared by the Technology Server, the Model Time
+ * Manager and the web UI.
+ */
 import type { NodeName } from './telemetry.types';
 
 /** Lifecycle status of a run. */

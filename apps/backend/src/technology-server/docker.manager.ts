@@ -1,3 +1,7 @@
+/**
+ * Docker operations for the Technology Server: daemon checks, the hil-net
+ * network, local simulator images and the lifecycle of run containers.
+ */
 import Docker from 'dockerode';
 import type { ImageInfo } from '@hil/shared';
 
@@ -8,6 +12,10 @@ import type { ImageInfo } from '@hil/shared';
 export class DockerUnavailableError extends Error {
   public readonly statusCode = 503;
 
+  /**
+   * Creates the error with the fixed HTTP 503 status.
+   * @param message - Human-readable reason returned to the API client.
+   */
   constructor(message: string) {
     super(message);
     this.name = 'DockerUnavailableError';
@@ -49,6 +57,7 @@ export class DockerManager {
   /**
    * Ensures the hil-net network exists. Creates it if missing.
    * Never fails if the network already exists.
+   * @throws {DockerUnavailableError} If the Docker daemon is not reachable.
    */
   async ensureNetwork(): Promise<void> {
     await this.checkDockerAvailable();
@@ -107,6 +116,7 @@ export class DockerManager {
    * @param sensorTag - Tag of the hil-sensor-sim image.
    * @param adcsTag - Tag of the hil-adcs-computer image.
    * @returns Object with sensorContainerId and adcsContainerId.
+   * @throws {DockerUnavailableError} If the Docker daemon is not reachable.
    */
   async startRunContainers(
     runId: string,
@@ -211,6 +221,7 @@ export class DockerManager {
 
     return containers.map((c) => ({
       name: c.Names?.[0]?.replace(/^\//, '') ?? 'unknown',
+      // Use the 12-character short form, the same form shown by docker ps.
       id: c.Id.substring(0, 12),
       state: c.State,
     }));

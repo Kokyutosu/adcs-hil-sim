@@ -1,3 +1,7 @@
+/**
+ * Deadline checking and persistence for the Model Time Manager: records each
+ * exceeded delay in deadline_violations and increments the run counter.
+ */
 import type { Database } from 'better-sqlite3';
 import type { NodeName, ViolationRecord } from '@hil/shared';
 
@@ -80,7 +84,7 @@ export class DeadlineMonitor {
       );
     } catch (error) {
       this.log('warn', 'Failed to insert deadline violation', { runId, error: String(error) });
-      // Continue without crashing - the violation is still returned to the caller
+      // Continue without crashing so a database error does not stop the live stream.
     }
 
     try {
@@ -90,7 +94,7 @@ export class DeadlineMonitor {
       }
     } catch (error) {
       this.log('warn', 'Failed to update run violation count', { runId, error: String(error) });
-      // Continue without crashing
+      // Continue without crashing; the violation was already returned to the caller.
     }
 
     return violation;

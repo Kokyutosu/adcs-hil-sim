@@ -1,9 +1,14 @@
+/**
+ * ADCS computer simulator: consumes sensor packets from hil:sensors, applies a
+ * proportional control law and publishes the reply to hil:adcs.
+ */
 import { randomUUID } from 'node:crypto';
 import Redis from 'ioredis';
 import { nowMs, TelemetryPacket } from '@hil/shared';
 
 const SENSORS_CHANNEL = 'hil:sensors';
 const ADCS_CHANNEL = 'hil:adcs';
+/** Proportional gain of the simple control law; the minus sign makes the reply corrective. */
 const PROPORTIONAL_GAIN = 0.5;
 
 const runId = process.env.RUN_ID ?? '';
@@ -50,7 +55,9 @@ async function handleSensorPacket(message: string): Promise<void> {
     sequenceNumber: sequenceNumber++,
     sourceNode: 'adcs-computer',
     targetNode: 'sensor-sim',
+    // Timestamp before publishing so delay measures the bus, not the local send.
     sentTimestampMs: nowMs(),
+    // Proportional control law: command = -k * measured angle.
     payload: {
       roll: -PROPORTIONAL_GAIN * sensorPacket.payload.roll,
       pitch: -PROPORTIONAL_GAIN * sensorPacket.payload.pitch,
