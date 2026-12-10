@@ -103,7 +103,13 @@ export default function App() {
       </header>
 
       <main className="mx-auto max-w-6xl px-6 py-8">
-        {activeTab === 'stand-control' ? <OrchestratorPage /> : <MonitoringPage />}
+        {/* Both pages stay mounted so the live chart history of the Monitoring page survives tab switches. */}
+        <div className={activeTab === 'stand-control' ? undefined : 'hidden'}>
+          <OrchestratorPage />
+        </div>
+        <div className={activeTab === 'monitoring' ? undefined : 'hidden'}>
+          <MonitoringPage />
+        </div>
       </main>
     </div>
   );

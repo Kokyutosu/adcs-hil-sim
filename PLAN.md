@@ -11,7 +11,7 @@ The project is developed by one person directly on branch `main`, one commit per
 | 2 | Backend core and database | done |
 | 3 | Technology Server | done |
 | 4 | Model Time Manager | done |
-| 5 | Web interface (parts A, B, C) | in progress (Part A) |
+| 5 | Web interface (parts A, B, C) | done |
 | 6 | Documentation artifacts | todo |
 
 ---

@@ -41,7 +41,7 @@ npm run dev
 ```
 
 Open `http://localhost:5173`. The dev server proxies `/api` and `/ws` to the backend
-on `http://localhost:3000`.
+on `http://localhost:3000`. The web UI has two tabs: Stand Control and Monitoring.
 
 ## Scripts
 
