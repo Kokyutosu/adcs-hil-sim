@@ -1,6 +1,5 @@
 import Redis from 'ioredis';
 import type { ControlMessage, NodeName, NodeMetrics, TelemetryPacket, TelemetryStreamMessage } from '@hil/shared';
-import { nowMs, setTimeOffset } from '@hil/shared';
 import { MetricsCalculator } from './metrics.calculator';
 import { DeadlineMonitor } from './deadline.monitor';
 import type { Database } from 'better-sqlite3';
@@ -83,26 +82,10 @@ export class BusListener {
    * Starts listening on all three channels.
    */
   async start(): Promise<void> {
-    // Calibrate local monotonic clock against Redis TIME (shared across containers)
-    const redisUrl = process.env.REDIS_URL ?? 'redis://localhost:6379';
-    const calibRedis = new Redis(redisUrl);
-    try {
-      const [redisSec, redisMicro] = await calibRedis.time();
-      const redisTimeMs = redisSec * 1000 + Math.floor(redisMicro / 1000);
-      const localNowMs = Number(process.hrtime.bigint()) / 1e6;
-      const offsetMs = redisTimeMs - localNowMs;
-      setTimeOffset(offsetMs);
-      console.log(`[BusListener] Time calibrated: Redis=${redisTimeMs}ms, local=${localNowMs.toFixed(2)}ms, offset=${offsetMs.toFixed(2)}ms`);
-    } catch (err) {
-      console.warn('[BusListener] Time calibration failed, using local clock:', err);
-    } finally {
-      await calibRedis.quit();
-    }
-
     await this.subscriber.subscribe(SENSORS_CHANNEL, ADCS_CHANNEL, CONTROL_CHANNEL);
 
     this.subscriber.on('message', (channel: string, message: string) => {
-      const recvTimeMs = nowMs(); // Take receive time as the very first statement
+      const recvTimeMs = this.nowMs(); // Take receive time as the very first statement
 
       if (channel === CONTROL_CHANNEL) {
         this.handleControlMessage(message);
@@ -135,7 +118,7 @@ export class BusListener {
    * Returns the current metrics snapshot for all nodes.
    */
   getSnapshot(): Partial<Record<NodeName, NodeMetrics>> {
-    return this.calculator.getSnapshot(nowMs());
+    return this.calculator.getSnapshot(this.nowMs());
   }
 
   /**
@@ -178,6 +161,10 @@ export class BusListener {
    */
   offViolation(listener: (alert: TelemetryStreamMessage & { type: 'alert' }) => void): void {
     this.emitter.off('violation', listener);
+  }
+
+  private nowMs(): number {
+    return Number(process.hrtime.bigint()) / 1e6;
   }
 
   private handleControlMessage(message: string): void {

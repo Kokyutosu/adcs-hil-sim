@@ -83,22 +83,9 @@ export interface ViolationRecord {
   detectedAt: string; // ISO 8601 timestamp
 }
 
-/** Internal time offset calibrated against Redis TIME (milliseconds). */
-let timeOffsetMs = 0;
-
-/**
- * Sets the time offset used by nowMs(). Call this once at startup after calibrating
- * against Redis TIME: offsetMs = Redis_time_ms - local_nowMs().
- * @param offsetMs - Milliseconds to add to the local monotonic clock
- */
-export function setTimeOffset(offsetMs: number): void {
-  timeOffsetMs = offsetMs;
-}
-
 /**
  * Current time in milliseconds from the monotonic system clock shared by all processes
- * on the same Linux kernel (all Docker containers of the stand), adjusted by the
- * calibrated offset. It is not a UNIX wall-clock time and must not be compared with
- * timestamps from the Windows/macOS host.
+ * on the same Linux kernel (all Docker containers of the stand). It is not a UNIX
+ * wall-clock time and must not be compared with timestamps from the Windows/macOS host.
  */
-export const nowMs = (): number => Number(process.hrtime.bigint()) / 1e6 + timeOffsetMs;
+export const nowMs = (): number => Number(process.hrtime.bigint()) / 1e6;
