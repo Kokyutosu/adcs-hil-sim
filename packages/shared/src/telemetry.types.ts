@@ -29,9 +29,9 @@ export interface NodeMetrics {
   delayMs: number;
   /** Jitter between the two most recent packets (ms). */
   jitterMs: number;
-  /** Running average of delay over all received packets (ms). */
+  /** Moving average of delay over the last 50 packets (ms). */
   avgDelayMs: number;
-  /** Running average of jitter over all received packets (ms). */
+  /** Moving average of jitter over the last 50 packets (ms). */
   avgJitterMs: number;
   /** Total number of packets received from this source node. */
   packetCount: number;

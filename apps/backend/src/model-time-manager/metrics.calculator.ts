@@ -1,10 +1,13 @@
 import type { NodeName, NodeMetrics, TelemetryPacket } from '@hil/shared';
 
+/** Maximum number of packets to keep for moving average. */
+const MOVING_AVG_WINDOW = 50;
+
 /** Internal state kept per source node. */
 interface NodeState {
   lastDelayMs: number | null;
-  sumDelayMs: number;
-  sumJitterMs: number;
+  delayWindow: number[];    // last up to 50 delays
+  jitterWindow: number[];   // last up to 50 jitters
   packetCount: number;
   lostCount: number;
   lastSequenceNumber: number | null;
@@ -33,8 +36,8 @@ export class MetricsCalculator {
     for (const node of ['sensor-sim', 'adcs-computer'] as NodeName[]) {
       this.states.set(node, {
         lastDelayMs: null,
-        sumDelayMs: 0,
-        sumJitterMs: 0,
+        delayWindow: [],
+        jitterWindow: [],
         packetCount: 0,
         lostCount: 0,
         lastSequenceNumber: null,
@@ -73,9 +76,16 @@ export class MetricsCalculator {
       }
     }
 
-    // Update running sums
-    state.sumDelayMs += delayMs;
-    state.sumJitterMs += jitterMs;
+    // Update moving windows (max 50 packets)
+    state.delayWindow.push(delayMs);
+    if (state.delayWindow.length > MOVING_AVG_WINDOW) {
+      state.delayWindow.shift();
+    }
+    state.jitterWindow.push(jitterMs);
+    if (state.jitterWindow.length > MOVING_AVG_WINDOW) {
+      state.jitterWindow.shift();
+    }
+
     state.packetCount += 1;
     state.lostCount += newlyLost;
     state.lastSequenceNumber = packet.sequenceNumber;
@@ -88,11 +98,18 @@ export class MetricsCalculator {
         ? 'VIOLATION'
         : 'OK';
 
+    const avgDelayMs = state.delayWindow.length > 0
+      ? state.delayWindow.reduce((a, b) => a + b, 0) / state.delayWindow.length
+      : 0;
+    const avgJitterMs = state.jitterWindow.length > 0
+      ? state.jitterWindow.reduce((a, b) => a + b, 0) / state.jitterWindow.length
+      : 0;
+
     return {
       delayMs,
       jitterMs,
-      avgDelayMs: state.sumDelayMs / state.packetCount,
-      avgJitterMs: state.sumJitterMs / state.packetCount,
+      avgDelayMs,
+      avgJitterMs,
       packetCount: state.packetCount,
       lostCount: state.lostCount,
       lastSequenceNumber: state.lastSequenceNumber,
@@ -130,11 +147,18 @@ export class MetricsCalculator {
           ? 'VIOLATION'
           : 'OK';
 
+      const avgDelayMs = state.delayWindow.length > 0
+        ? state.delayWindow.reduce((a, b) => a + b, 0) / state.delayWindow.length
+        : 0;
+      const avgJitterMs = state.jitterWindow.length > 0
+        ? state.jitterWindow.reduce((a, b) => a + b, 0) / state.jitterWindow.length
+        : 0;
+
       snapshot[node] = {
         delayMs: state.lastDelayMs ?? 0,
-        jitterMs: state.packetCount > 1 ? Math.abs((state.sumDelayMs / state.packetCount) - state.lastDelayMs!) : 0,
-        avgDelayMs: state.sumDelayMs / state.packetCount,
-        avgJitterMs: state.sumJitterMs / Math.max(1, state.packetCount - 1),
+        jitterMs: state.jitterWindow[state.jitterWindow.length - 1] ?? 0,
+        avgDelayMs,
+        avgJitterMs,
         packetCount: state.packetCount,
         lostCount: state.lostCount,
         lastSequenceNumber: state.lastSequenceNumber ?? 0,
