@@ -34,6 +34,9 @@ adcs-hil-sim/
 ├── AGENTS.md
 ├── PLAN.md
 ├── README.md
+├── docs/
+│   ├── technology-server.md    # Mermaid diagrams of the Technology Server module
+│   └── model-time-manager.md   # Mermaid diagrams of the Model Time Manager module
 ├── docker-compose.yml          # Redis + network hil-net
 ├── package.json                # npm workspaces + root scripts
 ├── tsconfig.base.json
@@ -173,7 +176,7 @@ Model Time Manager:
 - Class names are used in UML diagrams, so use exactly: `DockerManager`, `ExperimentService`, `BusListener`, `MetricsCalculator`, `DeadlineMonitor`.
 - Validate all external input. Return meaningful HTTP status codes.
 - Tests: do NOT add tests unless the plan stage explicitly asks for them.
-- Do not create documentation files other than `README.md` unless asked.
+- Do not create documentation files other than `README.md` and the two files in `docs/` unless asked.
 
 ## 13. Verification (after every task)
 
