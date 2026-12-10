@@ -40,6 +40,7 @@ sequenceDiagram
   participant MC as MetricsCalculator
   participant DM as DeadlineMonitor
   participant DB as SQLite
+  participant MR as mtm.routes
   participant WS as WebSocket clients
 
   note over SN,RD: every 100 ms, sentTimestampMs is taken with nowMs() first
@@ -50,20 +51,28 @@ sequenceDiagram
   note over BL,MC: D_i = t_recv,i - t_send,i and J_i = |D_i - D_(i-1)|
   MC-->>BL: NodeMetrics with delay, jitter, averages and lost count
   BL->>DM: check(activeRunId, activeDeadlineMs, source node, sequence number, delayMs)
-  note over DM: a violation is recorded when D_i exceeds deadlineMs
-  DM->>DB: INSERT INTO deadline_violations and increment runs.violation_count
-  DM-->>BL: ViolationRecord or null
-  alt a violation was recorded
-    BL-->>WS: alert message immediately
+  alt delayMs > deadlineMs
+    DM->>DB: INSERT INTO deadline_violations and increment runs.violation_count
+    DM-->>BL: ViolationRecord
+    BL-->>MR: violation event (via onViolation callback)
+    MR-->>WS: alert message immediately
+  else delayMs <= deadlineMs
+    DM-->>BL: null
   end
   loop every 150 ms while a client is connected
-    BL-->>WS: metrics message with the nodes snapshot
+    MR->>BL: getSnapshot()
+    BL-->>MR: NodeMetrics per node
+    MR-->>WS: metrics message with the nodes snapshot
   end
 ```
 
 Every received packet is passed once through `MetricsCalculator` for delay, jitter and loss, then
-through `DeadlineMonitor`; violations are pushed to the browser at once and the metrics snapshot is
-pushed every 150 ms defined by `WS_PUSH_INTERVAL_MS` in `mtm.routes.ts`.
+through `DeadlineMonitor`; `DeadlineMonitor.check` returns `null` when `delayMs <= deadlineMs` and
+writes to SQLite only on a violation. Violations are pushed to the browser at once via the
+`onViolation` callback registered by `mtm.routes`. The metrics snapshot is pushed every 150 ms
+defined by `WS_PUSH_INTERVAL_MS` in `mtm.routes.ts` by a timer that calls `busListener.getSnapshot()`
+and sends 'metrics' messages. Packets from `hil:adcs` go through the same path (subscribed by
+`BusListener` and processed identically).
 
 ## 3. Sequence diagram: Inject lag
 
@@ -95,55 +104,54 @@ sequenceDiagram
 The injected lag is a control message only: `mtm.routes` publishes it to `hil:control`, the sensor
 adds the delay after the packet timestamp, and the extra latency reappears in the metrics.
 
-## 4. Class diagram
+## 4. Class diagram: Core classes
 
 ```mermaid
 classDiagram
+  direction TB
+
   class TypedEventEmitter {
     -listeners: Map
-    +on(event, listener) void
-    +off(event, listener) void
-    +emit(event, args) void
+    +on(event: string, listener: Function) void
+    +off(event: string, listener: Function) void
+    +emit(event: string, ...args: any[]) void
   }
 
   class BusListener {
     -subscriber: Redis
     -calculator: MetricsCalculator
     -monitor: DeadlineMonitor
-    -emitter: TypedEventEmitter<EventMap>
+    -emitter: TypedEventEmitter
     -activeRunId: string | null
     -activeDeadlineMs: number | null
     -shuttingDown: boolean
     +constructor(redisUrl: string, db: Database)
-    +start() Promise~void~
-    +stop() Promise~void~
-    +getSnapshot() Partial<Record<NodeName, NodeMetrics>>
+    +start() void
+    +stop() void
+    +getSnapshot() NodeMetricsMap
     +getActiveRunId() string | null
     +getActiveDeadlineMs() number | null
-    +onMetricsUpdated(listener) void
-    +onViolation(listener) void
-    +offMetricsUpdated(listener) void
-    +offViolation(listener) void
-    -nowMs() number
-    -handleControlMessage(message: string) void
-    -handleTelemetryMessage(channel: string, message: string, recvTimeMs: number) void
+    +onMetricsUpdated(listener: Function) void
+    +onViolation(listener: Function) void
+    +offMetricsUpdated(listener: Function) void
+    +offViolation(listener: Function) void
   }
 
   class MetricsCalculator {
-    -states: Map<NodeName, NodeState>
+    -states: Map
     +constructor()
     +reset() void
     +update(packet: TelemetryPacket, recvTimeMs: number) NodeMetrics
     +markViolation(sourceNode: NodeName, violationTimeMs: number) void
-    +getSnapshot(nowMs: number) Partial<Record<NodeName, NodeMetrics>>
+    +getSnapshot(nowMs: number) NodeMetricsMap
   }
 
   class DeadlineMonitor {
-    -insertViolationStmt
-    -updateRunViolationCountStmt
-    -log
-    +constructor(db: Database, log?)
-    +check(runId: string, deadlineMs: number, result) ViolationRecord | null
+    -insertViolationStmt: PreparedStatement
+    -updateRunViolationCountStmt: PreparedStatement
+    -log: Function
+    +constructor(db: Database, log?: Function)
+    +check(runId: string, deadlineMs: number, result: CheckInput) ViolationRecord | null
   }
 
   class registerModelTimeManager {
@@ -157,11 +165,101 @@ classDiagram
     +pushTimer: NodeJS.Timeout
     +startPushTimer() void
     +stopPushTimer() void
-    +onViolation(alert) void
+    +onViolation(alert: AlertMessage) void
     +GET /ws/telemetry
     +GET /api/telemetry/violations ViolationRecord[]
-    +POST /api/telemetry/inject-lag
+    +POST /api/telemetry/inject-lag InjectLagResponse
   }
+
+  class NodeMetrics {
+    <<interface>>
+  }
+  class TelemetryStreamMessage {
+    <<type>>
+  }
+  class ViolationRecord {
+    <<interface>>
+  }
+  class ControlMessage {
+    <<type>>
+  }
+  class TelemetryPacket {
+    <<interface>>
+  }
+  class NodeName {
+    <<type>>
+  }
+  class Database {
+    <<external>>
+  }
+  class Redis {
+    <<external>>
+  }
+  class EventMap {
+    <<internal>>
+  }
+  class NodeState {
+    <<internal>>
+  }
+  class NodeMetricsMap {
+    <<type>>
+  }
+  class CheckInput {
+    <<type>>
+    +sourceNode: NodeName
+    +sequenceNumber: number
+    +delayMs: number
+  }
+  class AlertMessage {
+    <<type>>
+  }
+  class InjectLagResponse {
+    <<type>>
+    +accepted: boolean
+  }
+  class PreparedStatement {
+    <<external>>
+  }
+
+  BusListener --> TypedEventEmitter : creates
+  BusListener --> MetricsCalculator : uses
+  BusListener --> DeadlineMonitor : uses
+  BusListener ..> TelemetryPacket : parses
+  BusListener ..> ControlMessage : parses
+  BusListener ..> NodeMetrics : emits
+  BusListener ..> TelemetryStreamMessage : emits alerts
+
+  MetricsCalculator ..> NodeMetrics : returns
+  MetricsCalculator ..> TelemetryPacket : reads
+  MetricsCalculator ..> NodeState : manages
+
+  DeadlineMonitor ..> ViolationRecord : returns
+  DeadlineMonitor ..> PreparedStatement : uses
+
+  registerModelTimeManager --> BusListener : creates and starts
+  registerModelTimeManager ..> TelemetryStreamMessage : pushes
+  registerModelTimeManager ..> ViolationRecord : returns
+  registerModelTimeManager ..> ControlMessage : publishes
+  registerModelTimeManager ..> InjectLagResponse : returns
+
+  note for BusListener "listeners receive NodeMetrics with sourceNode, or an alert of type TelemetryStreamMessage.\nEventMap declares the metrics-updated and violation events."
+  note for MetricsCalculator "NodeState keeps the last delay, the 50 packet windows, the packet and lost counters and the last violation time."
+  note for DeadlineMonitor "log is an optional function with level, message and meta.\ncheck writes the row and increments runs.violation_count."
+  note for registerModelTimeManager "registerModelTimeManager(app, db) creates the Redis publisher and the BusListener and registers the three routes."
+  note for TelemetryStreamMessage "metrics variant: runId, deadlineMs, serverTime, nodes.\nalert variant: runId, sourceNode, sequenceNumber, delayMs, deadlineMs, detectedAt."
+  note for NodeMetrics "deadlineStatus is OK or VIOLATION, based on a 2 second window"
+  note for TelemetryPacket "payload is roll, pitch and yaw in degrees"
+```
+
+The core class diagram shows only the module's own classes with their public methods, the route
+registration function, and shared types as name-only boxes where relations need them. Private fields
+and methods are omitted.
+
+## 5. Class diagram: Data types
+
+```mermaid
+classDiagram
+  direction LR
 
   class NodeMetrics {
     <<interface>>
@@ -178,13 +276,14 @@ classDiagram
   class TelemetryStreamMessage {
     <<type>>
     +type: 'metrics' | 'alert'
-    +runId: string
-    +deadlineMs: number
+    +runId: string | null
+    +deadlineMs: number | null
     +serverTime: string
-    +nodes
+    +nodes: Partial<Record<NodeName, NodeMetrics>>
     +sourceNode: NodeName
     +sequenceNumber: number
     +delayMs: number
+    +deadlineMs: number
     +detectedAt: string
   }
 
@@ -216,42 +315,35 @@ classDiagram
     +sourceNode: NodeName
     +targetNode: NodeName
     +sentTimestampMs: number
-    +payload
+    +payload: Payload
   }
 
-  BusListener --> MetricsCalculator : uses
-  BusListener --> DeadlineMonitor : uses
-  BusListener ..> TelemetryPacket : parses
-  BusListener ..> ControlMessage : parses
-  BusListener ..> NodeMetrics : emits
-  BusListener ..> TelemetryStreamMessage : emits alerts
+  class Payload {
+    <<type>>
+    +roll: number
+    +pitch: number
+    +yaw: number
+  }
 
-  MetricsCalculator ..> NodeMetrics : returns
-  MetricsCalculator ..> TelemetryPacket : reads
+  class NodeName {
+    <<type>>
+    sensor-sim | adcs-computer
+  }
 
-  DeadlineMonitor ..> ViolationRecord : returns
-
-  registerModelTimeManager --> BusListener : creates and starts
-  registerModelTimeManager ..> TelemetryStreamMessage : pushes
-  registerModelTimeManager ..> ViolationRecord : returns
-  registerModelTimeManager ..> ControlMessage : publishes
-
-  note for BusListener "listeners receive NodeMetrics with sourceNode, or an alert of type TelemetryStreamMessage.
-EventMap declares the metrics-updated and violation events."
-  note for MetricsCalculator "NodeState keeps the last delay, the 50 packet windows, the packet and lost counters and the last violation time."
-  note for DeadlineMonitor "log is an optional function with level, message and meta.
-check writes the row and increments runs.violation_count."
-  note for registerModelTimeManager "registerModelTimeManager(app, db) creates the Redis publisher and the BusListener and registers the three routes."
-  note for TelemetryStreamMessage "metrics variant: runId, deadlineMs, serverTime, nodes.
-alert variant: runId, sourceNode, sequenceNumber, delayMs, deadlineMs, detectedAt."
-  note for NodeMetrics "deadlineStatus is OK or VIOLATION, based on a 2 second window"
-  note for TelemetryPacket "payload is roll, pitch and yaw in degrees"
+  TelemetryStreamMessage ..> NodeMetrics : nodes
+  TelemetryStreamMessage ..> NodeName : sourceNode
+  ViolationRecord ..> NodeName : sourceNode
+  ControlMessage ..> NodeName : run-started/run-stopped
+  TelemetryPacket ..> NodeName : sourceNode, targetNode
+  TelemetryPacket ..> Payload : payload
 ```
 
-The class diagram shows the three Model Time Manager files with their real fields and methods, the
-route registration function, and the five shared types the module reads or produces.
+The data type diagram shows all shared types used by the Model Time Manager module with their
+complete field lists, exactly as defined in `packages/shared/src/telemetry.types.ts`. The
+`TelemetryStreamMessage` is a discriminated union; both variants are shown with all fields for
+clarity.
 
-## 5. Deployment diagram of the whole system
+## 6. Deployment diagram of the whole system
 
 ```mermaid
 flowchart LR
@@ -287,6 +379,8 @@ flowchart LR
   redis == "hil:adcs" ==> bus
   redis == "hil:control" ==> bus
 
+  redis -- "deliver hil:sensors" --> adcs
+
   fastify -- "publish hil:control" --> redis
   redis -- "deliver hil:control" --> sensor
 
@@ -302,4 +396,6 @@ flowchart LR
 The whole stand is unchanged, but the highlighted `BusListener` inside `hil-backend` is the Model
 Time Manager component: the three thick arrows are the Redis subscriptions to `hil:sensors`,
 `hil:adcs` and `hil:control` that feed it, and it writes `deadline_violations` into the backend
-volume.
+volume. The sensor simulator publishes to `hil:sensors`; Redis delivers those packets to both the
+ADCS computer (which subscribes to `hil:sensors` and replies on `hil:adcs`) and the backend (for
+Model Time Manager monitoring).

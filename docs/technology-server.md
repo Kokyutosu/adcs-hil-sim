@@ -112,8 +112,10 @@ sequenceDiagram
   end
 ```
 
-Stopping a run removes the containers first, then publishes `run-stopped` and only afterwards writes
-the final status, so the database row never claims a run is still running without containers.
+Stopping a run removes the containers first, then publishes `run-stopped` and only afterwards
+updates the row to `stopped`. This means a stopped run never has live containers. If the backend
+dies between container removal and the database update, the startup reconciliation (see next
+diagram) marks the run `failed` and removes any leftover containers.
 
 ```mermaid
 sequenceDiagram
@@ -150,10 +152,12 @@ sequenceDiagram
 After a backend restart every run still marked `running` is marked `failed` with its containers
 removed, and every container whose run is not running in the database is removed as an orphan.
 
-## 4. Class diagram
+## 4. Class diagram: Core classes
 
 ```mermaid
 classDiagram
+  direction TB
+
   class Error
 
   class DockerUnavailableError {
@@ -171,14 +175,14 @@ classDiagram
     -networkName: string
     -redisUrl: string
     +constructor(socketPath?: string)
-    +checkDockerAvailable() Promise~void~
-    +ensureNetwork() Promise~void~
-    +listImages() Promise<ImageInfo[]>
-    +startRunContainers(runId: string, sensorTag: string, adcsTag: string) Promise
-    +stopRunContainers(runId: string) Promise~void~
-    +getContainerStatuses(runId: string) Promise
-    +listLabelledContainers() Promise
-    +stopAndRemoveContainer(containerId: string) Promise~void~
+    +checkDockerAvailable() void
+    +ensureNetwork() void
+    +listImages() ImageInfo[]
+    +startRunContainers(runId: string, sensorTag: string, adcsTag: string) ContainerIdPair
+    +stopRunContainers(runId: string) void
+    +getContainerStatuses(runId: string) ContainerStatus[]
+    +listLabelledContainers() LabelledContainer[]
+    +stopAndRemoveContainer(containerId: string) void
   }
 
   class ExperimentService {
@@ -186,17 +190,14 @@ classDiagram
     -docker: DockerManager
     -redis: Redis
     +constructor(db: Database.Database, docker: DockerManager, redisUrl: string)
-    +close() Promise~void~
-    -publishControl(message: ControlMessage) Promise~void~
-    -reconcileStaleRuns() Promise~void~
-    -validateTags(sensorTag: string, adcsTag: string) Promise~void~
-    +createExperiment(req: CreateExperimentRequest) Promise<Experiment>
+    +close() void
+    +createExperiment(req: CreateExperimentRequest) Experiment
     +listExperiments() Experiment[]
-    +startRun(experimentId: string) Promise<Run>
-    +stopRun(runId: string) Promise<Run>
-    +listRuns() Array<Run & experimentName>
-    +getActiveRun() Promise<ActiveRun | null>
-    +listImages() Promise<ImageInfo[]>
+    +startRun(experimentId: string) Run
+    +stopRun(runId: string) Run
+    +listRuns() RunWithExperimentName[]
+    +getActiveRun() ActiveRun | null
+    +listImages() ImageInfo[]
   }
 
   class registerTechnologyServer {
@@ -211,9 +212,92 @@ classDiagram
     +POST /api/experiments Experiment
     +POST /api/experiments/:id/start Run
     +POST /api/runs/:id/stop Run
-    +GET /api/runs Array<Run & experimentName>
-    +GET /api/runs/active ActiveRun
+    +GET /api/runs RunWithExperimentName[]
+    +GET /api/runs/active ActiveRun | null
   }
+
+  class Experiment {
+    <<interface>>
+  }
+  class Run {
+    <<interface>>
+  }
+  class ActiveRun {
+    <<interface>>
+  }
+  class ImageInfo {
+    <<interface>>
+  }
+  class ContainerInfo {
+    <<interface>>
+  }
+  class CreateExperimentRequest {
+    <<interface>>
+  }
+  class ControlMessage {
+    <<type>>
+  }
+  class ContainerIdPair {
+    <<type>>
+    +sensorContainerId: string
+    +adcsContainerId: string
+  }
+  class ContainerStatus {
+    <<type>>
+    +name: string
+    +id: string
+    +state: string
+  }
+  class LabelledContainer {
+    <<type>>
+    +Id: string
+    +Names: string[]
+    +Labels: Record<string,string>
+    +State: string
+  }
+  class RunWithExperimentName {
+    <<type>>
+    +experimentName: string
+  }
+
+  Error <|-- DockerUnavailableError
+  Error <|-- ServiceError
+  Run <|-- ActiveRun
+
+  ExperimentService --> DockerManager : uses
+  ExperimentService ..> ServiceError : throws
+  ExperimentService ..> Experiment : returns
+  ExperimentService ..> Run : returns
+  ExperimentService ..> ActiveRun : returns
+  ExperimentService ..> ImageInfo : returns
+  ExperimentService ..> ControlMessage : publishes
+  ExperimentService ..> RunWithExperimentName : returns
+
+  DockerManager ..> DockerUnavailableError : throws
+  DockerManager ..> ImageInfo : returns
+  DockerManager ..> ContainerIdPair : returns
+  DockerManager ..> ContainerStatus : returns
+  DockerManager ..> LabelledContainer : returns
+
+  registerTechnologyServer ..> ExperimentService : creates
+  registerTechnologyServer ..> DockerManager : creates
+  registerTechnologyServer ..> ServiceError : error handler
+  registerTechnologyServer ..> DockerUnavailableError : error handler
+
+  note for DockerUnavailableError "statusCode is fixed to 503"
+  note for DockerManager "startRunContainers resolves sensorContainerId and adcsContainerId.\ngetContainerStatuses returns name, id and state per container.\nlistLabelledContainers returns Id, Names, Labels and State."
+  note for ExperimentService "reconcileStaleRuns, publishControl and validateTags are private.\nlistRuns returns Run plus experimentName for every row."
+  note for registerTechnologyServer "registerTechnologyServer(app, db) creates one DockerManager and one ExperimentService and registers the six Technology Server routes."
+```
+
+The core class diagram shows only the module's own classes with their public methods, the route
+registration function, and shared types as name-only boxes where relations need them.
+
+## 5. Class diagram: Data types
+
+```mermaid
+classDiagram
+  direction LR
 
   class Experiment {
     <<interface>>
@@ -237,6 +321,11 @@ classDiagram
     +violationCount: number
   }
 
+  class RunStatus {
+    <<type>>
+    running | stopped | failed
+  }
+
   class ActiveRun {
     <<interface>>
     +containers: ContainerInfo[]
@@ -257,42 +346,28 @@ classDiagram
     +status: 'created' | 'running' | 'exited' | 'unknown'
   }
 
-  Error <|-- DockerUnavailableError
-  Error <|-- ServiceError
+  class CreateExperimentRequest {
+    <<interface>>
+    +name: string
+    +sensorVersion: string
+    +adcsVersion: string
+    +deadlineMs: number
+  }
+
+  class NodeName {
+    <<type>>
+    sensor-sim | adcs-computer
+  }
+
   Run <|-- ActiveRun
-
-  ExperimentService --> DockerManager : uses
-  ExperimentService ..> ServiceError : throws
-  ExperimentService ..> Experiment : returns
-  ExperimentService ..> Run : returns
-  ExperimentService ..> ActiveRun : returns
-  ExperimentService ..> ImageInfo : returns
-
-  DockerManager ..> DockerUnavailableError : throws
-  DockerManager ..> ImageInfo : returns
-
   ActiveRun *-- ContainerInfo : containers
-
-  registerTechnologyServer ..> ExperimentService : creates
-  registerTechnologyServer ..> DockerManager : creates
-  registerTechnologyServer ..> ServiceError : error handler
-  registerTechnologyServer ..> DockerUnavailableError : error handler
-
-  note for DockerUnavailableError "statusCode is fixed to 503"
-  note for DockerManager "startRunContainers resolves sensorContainerId and adcsContainerId.
-getContainerStatuses returns name, id and state per container.
-listLabelledContainers returns Id, Names, Labels and State."
-  note for ExperimentService "reconcileStaleRuns, publishControl and validateTags are private.
-listRuns returns Run plus experimentName for every row."
-  note for registerTechnologyServer "registerTechnologyServer(app, db) creates one DockerManager and one ExperimentService and registers the six Technology Server routes."
-  note for ContainerInfo "containerName is hil-{runId}-sensor or hil-{runId}-adcs"
+  ContainerInfo ..> NodeName : node
 ```
 
-The class diagram shows the three Technology Server files: `DockerManager` and `ExperimentService`
-with their real private fields and public methods, the two error classes, and the route registration
-function with the shared DTOs it returns.
+The data type diagram shows all shared types used by the Technology Server module with their complete
+field lists, exactly as defined in `packages/shared/src/experiment.types.ts`.
 
-## 5. Deployment diagram of the whole system
+## 6. Deployment diagram of the whole system
 
 ```mermaid
 flowchart LR
@@ -330,4 +405,6 @@ flowchart LR
 
 Only the browser and the Vite dev server run on the host; the backend, Redis and the two run
 containers share the `hil-net` network, and the backend reaches the Docker Engine through the mounted
-socket so that a run container pair can be created per run.
+socket so that a run container pair can be created per run. The sensor simulator publishes to
+`hil:sensors`; Redis delivers those packets to both the ADCS computer (which subscribes to
+`hil:sensors` and replies on `hil:adcs`) and the backend (for Model Time Manager monitoring).
