@@ -111,8 +111,10 @@ export class ExperimentService {
       retryStrategy: () => null, // Disable retries for fast failure
     });
 
-    // Reconcile stale runs on startup
-    this.reconcileStaleRuns();
+    // Reconcile stale runs on startup (fire-and-forget, errors logged inside)
+    this.reconcileStaleRuns().catch((error) => {
+      console.error('[ExperimentService] Unexpected error during startup reconciliation:', error);
+    });
   }
 
   /**
@@ -131,49 +133,73 @@ export class ExperimentService {
   }
 
   /**
-   * Reconciles runs marked as running but whose containers no longer exist.
-   * Marks them as failed. Called once on module startup.
+   * Reconciles runs on backend startup.
+   * - For runs with status 'running': stop/remove their containers, mark 'failed', set stopped_at, publish run-stopped.
+   * - Removes any containers labelled hil.run whose run is not 'running' in the database.
+   * If Docker is unreachable, logs a warning and continues (server must not crash).
    */
-  private reconcileStaleRuns(): void {
+  private async reconcileStaleRuns(): Promise<void> {
+    try {
+      await this.docker.checkDockerAvailable();
+    } catch {
+      console.warn('[ExperimentService] Docker unavailable at startup, skipping container reconciliation');
+      return;
+    }
+
+    // 1. Get all runs with status 'running' from database
     const runningRuns = this.db
       .prepare('SELECT id FROM runs WHERE status = ?')
       .all('running') as Array<{ id: string }>;
 
     for (const run of runningRuns) {
       try {
-        // getContainerStatuses is async, but we can't await here in constructor
-        // We'll handle this asynchronously
-        this.checkAndMarkFailed(run.id);
-      } catch {
-        // If Docker is unavailable, we'll catch it later when an actual request comes in
-        this.markRunFailed(run.id);
+        // Stop and remove containers for this run
+        await this.docker.stopRunContainers(run.id);
+
+        // Mark run as failed in database
+        this.db
+          .prepare(
+            'UPDATE runs SET status = ?, stopped_at = ? WHERE id = ? AND status = ?',
+          )
+          .run('failed', new Date().toISOString(), run.id, 'running');
+
+        // Publish run-stopped so Model Time Manager can clean up
+        await this.publishControl({ type: 'run-stopped', runId: run.id });
+
+        console.log(`[ExperimentService] Reconciled stale run ${run.id}: marked failed, containers removed`);
+      } catch (error) {
+        console.error(`[ExperimentService] Failed to reconcile run ${run.id}:`, error);
       }
     }
-  }
 
-  /**
-   * Asynchronously checks if a run's containers exist and marks it failed if not.
-   */
-  private async checkAndMarkFailed(runId: string): Promise<void> {
+    // 2. Find and remove any containers with label hil.run that don't have a 'running' run in DB
     try {
-      const statuses = await this.docker.getContainerStatuses(runId);
-      if (statuses.length === 0) {
-        this.markRunFailed(runId);
-      }
-    } catch {
-      // If Docker is unavailable, we can't verify - leave as is
-    }
-  }
+      const allLabelledContainers = await this.docker.listLabelledContainers();
 
-  /**
-   * Marks a run as failed in the database.
-   */
-  private markRunFailed(runId: string): void {
-    this.db
-      .prepare(
-        'UPDATE runs SET status = ?, stopped_at = ? WHERE id = ? AND status = ?',
-      )
-      .run('failed', new Date().toISOString(), runId, 'running');
+      for (const containerInfo of allLabelledContainers) {
+        const labelRunId = containerInfo.Labels?.['hil.run'];
+        if (!labelRunId) {
+          continue;
+        }
+
+        // Check if this runId exists and has status 'running' in DB
+        const runRow = this.db
+          .prepare('SELECT status FROM runs WHERE id = ?')
+          .get(labelRunId) as { status: string } | undefined;
+
+        if (!runRow || runRow.status !== 'running') {
+          // Run doesn't exist or is not running - remove the container
+          try {
+            await this.docker.stopAndRemoveContainer(containerInfo.Id);
+            console.log(`[ExperimentService] Removed orphan container ${containerInfo.Id} for run ${labelRunId}`);
+          } catch (error) {
+            console.error(`[ExperimentService] Failed to remove orphan container ${containerInfo.Id}:`, error);
+          }
+        }
+      }
+    } catch (error) {
+      console.error('[ExperimentService] Failed to clean orphan containers:', error);
+    }
   }
 
   /**

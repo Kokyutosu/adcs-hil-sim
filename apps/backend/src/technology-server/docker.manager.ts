@@ -36,7 +36,7 @@ export class DockerManager {
    * Verifies that the Docker daemon is reachable.
    * @throws {DockerUnavailableError} If the daemon cannot be reached.
    */
-  private async checkDockerAvailable(): Promise<void> {
+  async checkDockerAvailable(): Promise<void> {
     try {
       await this.docker.ping();
     } catch (error) {
@@ -214,5 +214,35 @@ export class DockerManager {
       id: c.Id.substring(0, 12),
       state: c.State,
     }));
+  }
+
+  /**
+   * Lists all containers with the hil.run label.
+   * @returns Array of container info with ID, Names, Labels, and State.
+   */
+  async listLabelledContainers(): Promise<
+    Array<{ Id: string; Names: string[]; Labels: Record<string, string>; State: string }>
+  > {
+    await this.checkDockerAvailable();
+
+    return this.docker.listContainers({
+      all: true,
+      filters: { label: ['hil.run'] },
+    });
+  }
+
+  /**
+   * Stops and removes a container by ID.
+   * @param containerId - Container ID to stop and remove.
+   */
+  async stopAndRemoveContainer(containerId: string): Promise<void> {
+    await this.checkDockerAvailable();
+    try {
+      const container = this.docker.getContainer(containerId);
+      await container.stop({ t: 3 });
+      await container.remove({ force: true });
+    } catch {
+      // Ignore errors
+    }
   }
 }
