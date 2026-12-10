@@ -1,0 +1,26 @@
+{
+  "name": "@hil/web",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Mission Control web interface of the ADCS HIL simulation stand",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build"
+  },
+  "dependencies": {
+    "@hil/shared": "0.1.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "recharts": "^3.11.3"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^5.2.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^5.7.0",
+    "vite": "^7.3.7"
+  }
+}

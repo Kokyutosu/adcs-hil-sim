@@ -1,0 +1,15 @@
+@import "tailwindcss";
+
+/* Mission Control base: dark color scheme, near-black background and light text. */
+html {
+  color-scheme: dark;
+}
+
+body {
+  min-height: 100vh;
+  margin: 0;
+  background-color: var(--color-slate-950);
+  color: var(--color-slate-200);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}

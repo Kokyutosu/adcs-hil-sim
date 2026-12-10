@@ -10,11 +10,9 @@ The project is developed by one person directly on branch `main`, one commit per
 | 1 | Simulators and image versions | done |
 | 2 | Backend core and database | done |
 | 3 | Technology Server | done |
-| 4 | Model Time Manager | done (inject-lag check pending, see below) |
-| 5 | Web interface (parts A, B, C) | todo |
+| 4 | Model Time Manager | done |
+| 5 | Web interface (parts A, B, C) | in progress (Part A) |
 | 6 | Documentation artifacts | todo |
-
-Open item for Stage 4: a clean run of the inject-lag check (see the acceptance of Stage 4) must pass before Stage 5 starts.
 
 ---
 

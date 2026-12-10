@@ -31,13 +31,25 @@ Check that it works:
 
 The SQLite database is stored on the host in `./data/hil_platform.db`.
 
+## Web interface
+
+`npm run dev` starts Redis and the backend in Docker and the Vite dev server on the
+host:
+
+```bash
+npm run dev
+```
+
+Open `http://localhost:5173`. The dev server proxies `/api` and `/ws` to the backend
+on `http://localhost:3000`.
+
 ## Scripts
 
 | Script | Description |
 | --- | --- |
 | `npm run build` | Build every workspace that defines a `build` script |
 | `npm run build:images` | Build the simulator images `hil-sensor-sim:v1.0`, `hil-sensor-sim:v1.1` and `hil-adcs-computer:v1.0` |
-| `npm run dev` | Build and start Redis and the backend in Docker (the web dev server is added in Stage 5) |
+| `npm run dev` | Start Redis and the backend in Docker and the web dev server on the host (`http://localhost:5173`) |
 
 ## Timing assumption
 
@@ -53,7 +65,7 @@ time and must not be compared with timestamps from processes on the Windows/macO
 
 - `packages/shared` — telemetry and experiment types shared by all modules
 - `apps/backend` — Fastify server with two independent modules: `technology-server/` (experiments, Docker orchestration) and `model-time-manager/` (delay, jitter, deadline monitoring)
-- `apps/web` — web interface (added in Stage 5)
+- `apps/web` — React + Vite + Tailwind web interface (Mission Control dashboard), served on `http://localhost:5173` by the dev server
 - `simulators/` — sensor simulator and ADCS computer
 - `docker-compose.yml` — Redis message bus, backend service and the `hil-net` network
 - `AGENTS.md`, `PLAN.md` — instructions and staged plan for the AI coding agent

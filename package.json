@@ -10,7 +10,7 @@
   ],
   "scripts": {
     "build": "npm run build -w @hil/shared && npm run build --workspaces --if-present",
-    "dev": "docker compose up -d --build",
+    "dev": "docker compose up -d --build && npm run dev -w @hil/web",
     "build:images": "docker build -f simulators/sensor-sim/Dockerfile -t hil-sensor-sim:v1.0 . && docker build -f simulators/sensor-sim/Dockerfile --build-arg SENSOR_PROFILE=heavy -t hil-sensor-sim:v1.1 . && docker build -f simulators/adcs-computer/Dockerfile -t hil-adcs-computer:v1.0 ."
   },
   "devDependencies": {
