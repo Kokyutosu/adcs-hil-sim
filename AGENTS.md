@@ -6,10 +6,10 @@ Read this file fully before every task. The staged plan is in `PLAN.md`. Work ON
 
 `adcs-hil-sim` is the software part of a distributed Hardware/Software-in-the-Loop stand for testing a spacecraft attitude control computer (ADCS) against virtual sensor simulators in real time.
 
-It is a university course project (Software Engineering) built by two students. The system consists of two independent modules sharing one web UI:
+It is a university course project (Software Engineering) built by one developer. The code is split into two independent modules because it serves two separate course reports. Both modules share one web UI:
 
-- **Technology Server** (Student 1): experiment configurations, image versions, Docker orchestration, run history.
-- **Model Time Manager** (Student 2): observes the message bus, computes delay / jitter / deadline violations, streams live telemetry, stores violations.
+- **Technology Server**: experiment configurations, image versions, Docker orchestration, run history.
+- **Model Time Manager**: observes the message bus, computes delay / jitter / deadline violations, streams live telemetry, stores violations.
 
 ## 2. Language rules (MANDATORY)
 
@@ -69,18 +69,18 @@ adcs-hil-sim/
 
 Small shared UI widgets may be placed in `apps/web/src/components/` only if a component is used by both pages.
 
-## 5. Module ownership
+## 5. Module boundaries
 
-| Area | Owner |
+| Module | Belongs to it |
 | --- | --- |
-| `technology-server/`, `OrchestratorPage.tsx`, docker/ images, `experiments` and `runs` tables | Student 1 |
-| `model-time-manager/`, `MonitoringPage.tsx`, `deadline_violations` table | Student 2 |
-| `packages/shared`, `server.ts`, `database.ts`, `docker-compose.yml`, root configs, simulators | Shared: change only when the task explicitly says so |
+| Technology Server | `technology-server/`, `OrchestratorPage.tsx`, Docker images, `experiments` and `runs` tables |
+| Model Time Manager | `model-time-manager/`, `MonitoringPage.tsx`, `deadline_violations` table |
+| Common | `packages/shared`, `server.ts`, `database.ts`, `docker-compose.yml`, root configs, simulators |
 
 Rules:
 - Never put Docker logic into `model-time-manager/` and never put timing logic into `technology-server/`.
 - The two modules must NOT import from each other. They communicate only through (a) types in `packages/shared` and (b) the Redis control channel `hil:control`.
-- If a task requires changing a file owned by the other student, stop and tell the user.
+- Keep the changes of each module inside its own folder. If a task needs a change in the other module or in a common file, mention it in the plan first.
 
 ## 6. Data contracts (live in `packages/shared`)
 
@@ -187,4 +187,13 @@ Model Time Manager:
 2. Implement in small steps (1–3 files at a time), build after each step.
 3. At the end report: what was done, how it was verified, what is left.
 4. Do not start the next stage on your own. Do not refactor files outside the task.
-5. Suggest a git commit message (English, imperative) at the end of each stage; the user commits.
+5. Work directly on `main`. Do not create branches.
+6. Suggest a git commit message (English, imperative) at the end of each stage; the user commits.
+
+## 15. Debugging rules
+
+- Never explain a bug by a platform limitation (Docker Desktop, namespaces, clocks) without proof from a command, a log or a diff.
+- Do not touch the clock. `nowMs()` must stay exactly `Number(process.hrtime.bigint()) / 1e6`. Never add offsets, calibration against Redis, or `pid: host`.
+- Before testing, make sure only `hil-redis` and `hil-backend` are running and the images are rebuilt (`npm run build:images`, `docker compose up -d --build`).
+- If a result is not as expected, stop and report the real numbers. Do not invent a cause and do not work around the problem.
+- Remove temporary `console.log` lines and test containers when the check is finished.

@@ -14,20 +14,30 @@ real time.
 
 ```bash
 npm install
-docker compose up -d redis
 npm run build
+npm run build:images
+docker compose up -d --build
 ```
 
-Redis is exposed on `localhost:6379` and runs in the container `hil-redis` on the
-Docker network `hil-net`.
+This starts two containers on the Docker network `hil-net`:
+
+- `hil-redis` — the message bus, exposed on `localhost:6379`
+- `hil-backend` — the Fastify server (Technology Server and Model Time Manager modules), exposed on `localhost:3000`
+
+Check that it works:
+
+- `http://localhost:3000/api/health` returns `{"status":"ok", ...}`
+- `http://localhost:3000/docs` opens the Swagger UI with the whole API
+
+The SQLite database is stored on the host in `./data/hil_platform.db`.
 
 ## Scripts
 
 | Script | Description |
 | --- | --- |
 | `npm run build` | Build every workspace that defines a `build` script |
-| `npm run dev` | Start backend and web dev servers (added in a later stage) |
-| `npm run build:images` | Build the simulator Docker images (added in Stage 1) |
+| `npm run build:images` | Build the simulator images `hil-sensor-sim:v1.0`, `hil-sensor-sim:v1.1` and `hil-adcs-computer:v1.0` |
+| `npm run dev` | Build and start Redis and the backend in Docker (the web dev server is added in Stage 5) |
 
 ## Timing assumption
 
@@ -42,6 +52,8 @@ time and must not be compared with timestamps from processes on the Windows/macO
 ## Repository layout
 
 - `packages/shared` — telemetry and experiment types shared by all modules
-- `apps/` — backend and web application
+- `apps/backend` — Fastify server with two independent modules: `technology-server/` (experiments, Docker orchestration) and `model-time-manager/` (delay, jitter, deadline monitoring)
+- `apps/web` — web interface (added in Stage 5)
 - `simulators/` — sensor simulator and ADCS computer
-- `docker-compose.yml` — Redis message bus and the `hil-net` network
+- `docker-compose.yml` — Redis message bus, backend service and the `hil-net` network
+- `AGENTS.md`, `PLAN.md` — instructions and staged plan for the AI coding agent

@@ -2,11 +2,23 @@
 
 Seven short stages. Each stage ends with an acceptance check that can be run from the terminal. Details of contracts, structure and rules are in `AGENTS.md`.
 
-Legend: **S1** = Student 1 (Technology Server), **S2** = Student 2 (Model Time Manager), **Both** = done together.
+The project is developed by one person directly on branch `main`, one commit per stage or fix.
+
+| Stage | Name | Status |
+| --- | --- | --- |
+| 0 | Monorepo skeleton | done |
+| 1 | Simulators and image versions | done |
+| 2 | Backend core and database | done |
+| 3 | Technology Server | done |
+| 4 | Model Time Manager | done (inject-lag check pending, see below) |
+| 5 | Web interface (parts A, B, C) | todo |
+| 6 | Documentation artifacts | todo |
+
+Open item for Stage 4: a clean run of the inject-lag check (see the acceptance of Stage 4) must pass before Stage 5 starts.
 
 ---
 
-## Stage 0 — Monorepo skeleton (Both)
+## Stage 0 — Monorepo skeleton
 
 Tasks:
 - Root `package.json` with npm workspaces (`packages/*`, `apps/*`, `simulators/*`), `tsconfig.base.json` (strict).
@@ -21,7 +33,7 @@ Acceptance:
 
 ---
 
-## Stage 1 — Simulators and image versions (Both)
+## Stage 1 — Simulators and image versions
 
 Tasks:
 - `sensor-sim`: every 100 ms publishes a packet with random-walk roll/pitch/yaw to `hil:sensors`.
@@ -36,7 +48,7 @@ Acceptance:
 
 ---
 
-## Stage 2 — Backend core and database (Both)
+## Stage 2 — Backend core and database
 
 Tasks:
 - `server.ts`: Fastify, CORS, Swagger + Swagger UI at `/docs`, WebSocket plugin, graceful shutdown.
@@ -51,7 +63,7 @@ Acceptance:
 
 ---
 
-## Stage 3 — Technology Server (S1)
+## Stage 3 — Technology Server
 
 Tasks:
 - `DockerManager`: check Docker availability, ensure `hil-net`, list local images and tags, start/stop sensor and ADCS containers with a chosen tag, `RUN_ID`, `REDIS_URL` and labels, read container status.
@@ -66,7 +78,7 @@ Acceptance (via Swagger or curl):
 
 ---
 
-## Stage 4 — Model Time Manager (S2)
+## Stage 4 — Model Time Manager
 
 Tasks:
 - `BusListener`: subscribes to `hil:sensors`, `hil:adcs`, `hil:control`; tracks the active run and deadline from control messages; detects sequence gaps.
@@ -80,17 +92,17 @@ Acceptance:
 
 ---
 
-## Stage 5 — Web interface (split by page)
+## Stage 5 — Web interface (three parts, one prompt each)
 
-Common first (Both): Vite + React + Tailwind setup, dark "mission control" theme, top navigation with two tabs, `api.ts` helper, proxy to backend. All UI text in English.
+**Part A: shell.** Vite + React + Tailwind setup, dark "mission control" theme, top navigation with two tabs, `api.ts` helper, proxy to backend. All UI text in English.
 
-**Orchestrator page (S1):**
+**Part B: Orchestrator page (Technology Server):**
 - Form: experiment name, sensor version, ADCS version, deadline (ms).
 - List of saved experiments with a Start button.
 - Active run card: container names, IDs, real status (Running / Stopped), Stop button.
 - Run history table.
 
-**Monitoring page (S2):**
+**Part C: Monitoring page (Model Time Manager):**
 - KPI cards: current delay, jitter, lost packets, deadline status (OK / VIOLATION).
 - Two live Recharts line charts: delay (with a red dashed deadline line) and jitter.
 - "Simulate Network Lag" button.
@@ -101,7 +113,7 @@ Acceptance:
 
 ---
 
-## Stage 6 — Documentation artifacts (Both, one module each)
+## Stage 6 — Documentation artifacts (separately for each module, one set per course report)
 
 Tasks:
 - Mermaid diagrams based on the REAL code, separately for each module: Use Case, Sequence (start of a run / packet processing), Class, Deployment (whole system).
@@ -114,9 +126,6 @@ Acceptance:
 
 ---
 
-## Suggested split of work between the two students
+## Workflow
 
-1. Do Stages 0–2 together on `main`, then commit.
-2. Create branches `feature/technology-server` (S1) and `feature/model-time-manager` (S2) for Stages 3–4.
-3. Merge both into `main`, then do the common part of Stage 5 together; each student then builds their own page on a separate branch.
-4. Stage 6 — each student generates artifacts for their own module.
+One developer, branch `main`, no feature branches. One commit per stage or fix, with an English imperative message. Stage 5 is done in three separate prompts (A, B, C), each ending with a build and a commit.
